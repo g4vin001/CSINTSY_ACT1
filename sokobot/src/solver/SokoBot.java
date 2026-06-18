@@ -86,7 +86,7 @@ public class SokoBot {
       System.out.println("Goal " + i + ": " + goal[0] + ", " + goal[1]);
     }
 
-    return "";
+    return BFS(start);
   }
 
   
@@ -147,6 +147,7 @@ private boolean isOutside(int row, int col){
 
 }
 
+
 /*
 return box index from row & col
 */
@@ -162,7 +163,7 @@ private int returnBoxIndex(ArrayList<int[]> boxes, int row, int col){
   return -1;
 }
 
-
+//might be obsolete with linkedlist ???
 private boolean sameState(State a, State b) {
 
     if (a.playerRow != b.playerRow) return false;
@@ -189,6 +190,30 @@ private boolean alreadyVisited(LinkedList<State> visited, State newState) {
     }
 
     return false;
+}
+
+/*
+playerRow = 2
+playerCol = 3
+boxes = [[1,4], [5,2]]
+builds string key to be saved in visited hashset
+*/
+private String visitedStringBuilder(State state) {
+  StringBuilder sb = new StringBuilder("" + state.playerRow + state.playerCol);
+  sb.append(state.playerRow);
+  sb.append(',');
+  sb.append(state.playerCol);
+  sb.append('|');
+  for (int i = 0; i < state.boxes.size(); i++) {
+    int[] box = state.boxes.get(i);
+    sb.append(box[0]);
+    sb.append(',');
+    sb.append(box[1]);
+    sb.append('|');
+  }
+
+  return sb.toString();
+
 }
 
 
@@ -221,13 +246,13 @@ down = 1, 0
 left = 0, -1
 right = 0, 1
 */
+
+
 private State tryMove(State current, int rowChange, int colChange, char moveChar){
 
   int nextPlrCol = current.playerCol + colChange;
   int nextPlrRow = current.playerRow + rowChange;
-  //what if box will be pushed?
-  int nextBoxPushCol = nextPlrCol + colChange;
-  int nextBoxPushRow = nextPlrRow + rowChange;
+
   int boxIndex = returnBoxIndex(current.boxes, nextPlrRow, nextPlrCol);
 
   if (isOutside(nextPlrRow, nextPlrCol)) {
@@ -244,18 +269,24 @@ private State tryMove(State current, int rowChange, int colChange, char moveChar
     return new State(nextPlrRow, nextPlrCol, newBoxes, current.path + moveChar);
   }
 
-  if(walls[nextBoxPushRow][nextBoxPushCol]) {
-    return null;
-  }
+  int nextBoxPushCol = nextPlrCol + colChange;
+  int nextBoxPushRow = nextPlrRow + rowChange;
 
   if(isOutside(nextBoxPushRow, nextBoxPushCol)) {
     return null;
   }
 
+
   if(walls[nextBoxPushRow][nextBoxPushCol]) {
     return null;
   }
 
+
+  if(walls[nextBoxPushRow][nextBoxPushCol]) {
+    return null;
+  }
+
+  //dont push box into another box logic
   if(returnBoxIndex(current.boxes, nextBoxPushRow, nextBoxPushCol) != -1) {
     return null;
   }
@@ -315,10 +346,11 @@ return ""
 
             // visit all the unvisited
             // neighbours of current node
-            for (int x : adj.get(curr)) {
-                if (!visited[x]) {
-                    visited[x] = true;
-                    q.add(x);
+            
+            for (int x : adj.get(curr)) { //For every neighbor of the current node,
+                if (!visited[x]) { if not visited
+                    visited[x] = true; make visited true
+                    q.add(x); then add to the queue list
                 }
             }
         }
@@ -339,9 +371,16 @@ return ""
 */
 // 
 
+private boolean deadlockCond(){
+
+
+  return false;
+}
+
+
 private String BFS(State start) {
   Queue<State> queue = new LinkedList<>(); // linkedlist better for these kinds of things, arraylist better for searching or what not
-  Queue<State> visited = new LinkedList<>();
+  LinkedList<State> visited = new LinkedList<>();
   // Set<String> visited = new HashSet<>();
 
   queue.add(start);
@@ -350,13 +389,39 @@ private String BFS(State start) {
   while(queue.isEmpty() == false){
     //note to self, bfs always removes first from linkedlist, dfs always removes last from linkedlist
     State current = queue.remove();
+    State up = tryMove(current, -1, 0, 'u');
+    State down = tryMove(current, 1, 0, 'd');
+    State left = tryMove(current, 0, -1, 'l');
+    State right = tryMove(current, 0, 1, 'r');
+
       // res.add(curr) 
       if (isSolved(current.boxes)) {
       return current.path;
     }
+
+    if (up != null && alreadyVisited(visited, up) == false) {
+    queue.add(up);
+    visited.add(up);
+    }
+
+    if (down != null && alreadyVisited(visited, down) == false) {
+      queue.add(down);
+      visited.add(down);
+    }
+
+    if (left != null && alreadyVisited(visited, left) == false) {
+      queue.add(left);
+      visited.add(left);
+    }
+
+    if (right != null && alreadyVisited(visited, right) == false) {
+      queue.add(right);
+      visited.add(right);
+    }
+    
   }
 
-
+  return "";
 }
 
 }
