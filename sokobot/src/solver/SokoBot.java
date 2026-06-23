@@ -199,21 +199,28 @@ boxes = [[1,4], [5,2]]
 builds string key to be saved in visited hashset
 */
 private String visitedStringBuilder(State state) {
-  StringBuilder sb = new StringBuilder("" + state.playerRow + state.playerCol);
+  ArrayList<String> boxStrings = new ArrayList<>();
+
+  for (int i = 0; i < state.boxes.size(); i++) {
+    int[] box = state.boxes.get(i);
+    boxStrings.add(box[0] + "," + box[1]);
+  }
+
+  Collections.sort(boxStrings);
+
+  StringBuilder sb = new StringBuilder();
+
   sb.append(state.playerRow);
   sb.append(',');
   sb.append(state.playerCol);
   sb.append('|');
-  for (int i = 0; i < state.boxes.size(); i++) {
-    int[] box = state.boxes.get(i);
-    sb.append(box[0]);
-    sb.append(',');
-    sb.append(box[1]);
+
+  for (int i = 0; i < boxStrings.size(); i++) {
+    sb.append(boxStrings.get(i));
     sb.append('|');
   }
 
   return sb.toString();
-
 }
 
 
@@ -265,10 +272,9 @@ private State tryMove(State current, int rowChange, int colChange, char moveChar
   }
 
   if (boxIndex == -1) {
-    ArrayList<int[]> newBoxes = copyBoxes(current.boxes);
-    return new State(nextPlrRow, nextPlrCol, newBoxes, current.path + moveChar);
+    //ArrayList<int[]> newBoxes = copyBoxes(current.boxes);
+    return new State(nextPlrRow, nextPlrCol, current.boxes, current.path + moveChar);
   }
-
   int nextBoxPushCol = nextPlrCol + colChange;
   int nextBoxPushRow = nextPlrRow + rowChange;
 
@@ -377,15 +383,66 @@ private boolean deadlockCond(){
   return false;
 }
 
+private boolean isWallOrOutside(int row, int col) {
+  if (isOutside(row, col)) {
+    return true;
+  }
+
+  if (walls[row][col]) {
+    return true;
+  }
+
+  return false;
+}
+
+private boolean hasDeadlock(ArrayList<int[]> boxes) {
+  for (int i = 0; i < boxes.size(); i++) {
+    int[] box = boxes.get(i);
+
+    int row = box[0];
+    int col = box[1];
+
+    // If box is already on a goal, do not call it deadlocked
+    if (goals[row][col]) {
+      continue;
+    }
+
+    boolean upWall = isWallOrOutside(row - 1, col);
+    boolean downWall = isWallOrOutside(row + 1, col);
+    boolean leftWall = isWallOrOutside(row, col - 1);
+    boolean rightWall = isWallOrOutside(row, col + 1);
+
+    // corner deadlocks
+    if (upWall && leftWall) {
+      return true;
+    }
+
+    if (upWall && rightWall) {
+      return true;
+    }
+
+    if (downWall && leftWall) {
+      return true;
+    }
+
+    if (downWall && rightWall) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
 
 private String BFS(State start) {
   Queue<State> queue = new LinkedList<>(); // linkedlist better for these kinds of things, arraylist better for searching or what not
-  LinkedList<State> visited = new LinkedList<>();
-  // Set<String> visited = new HashSet<>();
+  //LinkedList<State> visited = new LinkedList<>();
+  Set<String> visited = new HashSet<>();
 
   queue.add(start);
-  visited.add(start);
-  
+ // visited.add(start);
+  visited.add(visitedStringBuilder(start));
+
   while(queue.isEmpty() == false){
     //note to self, bfs always removes first from linkedlist, dfs always removes last from linkedlist
     State current = queue.remove();
@@ -398,7 +455,7 @@ private String BFS(State start) {
       if (isSolved(current.boxes)) {
       return current.path;
     }
-
+    /*
     if (up != null && alreadyVisited(visited, up) == false) {
     queue.add(up);
     visited.add(up);
@@ -417,6 +474,44 @@ private String BFS(State start) {
     if (right != null && alreadyVisited(visited, right) == false) {
       queue.add(right);
       visited.add(right);
+    }
+     */
+
+    
+    if (down != null && hasDeadlock(down.boxes) == false) {
+      String key = visitedStringBuilder(down);
+
+      if (visited.contains(key) == false) {
+        queue.add(down);
+        visited.add(key);
+      }
+    }
+
+    if (up != null && hasDeadlock(up.boxes) == false) {
+      String key = visitedStringBuilder(up);
+
+      if (visited.contains(key) == false) {
+        queue.add(up);
+        visited.add(key);
+      }
+    }
+
+    if (left != null && hasDeadlock(left.boxes) == false) {
+      String key = visitedStringBuilder(left);
+
+      if (visited.contains(key) == false) {
+        queue.add(left);
+        visited.add(key);
+      }
+    }
+
+    if (right != null && hasDeadlock(right.boxes) == false) {
+      String key = visitedStringBuilder(right);
+
+      if (visited.contains(key) == false) {
+        queue.add(right);
+        visited.add(key);
+      }
     }
     
   }
