@@ -23,9 +23,10 @@ public class SokoBot {
   // private 
   boolean[][] goals;
   // private 
-  private ArrayList<int[]> goalList;
+ private ArrayList<int[]> goalList;
   // private 
   private ArrayList<int[]> boxList;
+  private boolean[][] deadZones;
   /*
   goals = is this tile goal?
   goalList = list of all goal positions
@@ -41,6 +42,7 @@ public class SokoBot {
     goals = new boolean[height][width];
     goalList = new ArrayList<>();
     boxList = new ArrayList<>();
+    deadZones = new boolean[height][width];
 
     int playerRow = -1;
     int playerCol = -1;
@@ -68,7 +70,9 @@ public class SokoBot {
       }
     }
 
-    State start = new State(playerRow, playerCol, boxList, "");
+    computeDeadZones();
+    State start = new State(playerRow, playerCol, boxList, "", 0, 0);
+
 
     System.out.println("Player: " + start.playerRow + ", " + start.playerCol);
 
@@ -86,26 +90,32 @@ public class SokoBot {
       System.out.println("Goal " + i + ": " + goal[0] + ", " + goal[1]);
     }
 
-    return BFS(start);
+    return AStar(start);
   }
 
   
 
-  private static class State {
+  private static class State implements Comparable<State> {
   int playerRow;
   int playerCol;
-  int playerMoves;
   ArrayList<int[]> boxes;
   String path;
+  int g; // moves so far
+  int f; // g + h (priority)
 
-  State(int playerRow, int playerCol, ArrayList<int[]> boxes, String path) {
+  State(int playerRow, int playerCol, ArrayList<int[]> boxes, String path, int g, int f) {
     this.playerRow = playerRow;
     this.playerCol = playerCol;
     this.boxes = boxes;
     this.path = path;
-    this.playerMoves = 0;
+    this.g = g;
+    this.f = f;
   }
-  
+
+  @Override
+  public int compareTo(State other) {
+    return Integer.compare(this.f, other.f);
+  }
 }
 
 /*
@@ -163,34 +173,6 @@ private int returnBoxIndex(ArrayList<int[]> boxes, int row, int col){
   return -1;
 }
 
-//might be obsolete with linkedlist ???
-private boolean sameState(State a, State b) {
-
-    if (a.playerRow != b.playerRow) return false;
-    if (a.playerCol != b.playerCol) return false;
-
-    if (a.boxes.size() != b.boxes.size()) return false;
-
-    for (int i = 0; i < a.boxes.size(); i++) {
-        int[] boxA = a.boxes.get(i);
-        int[] boxB = b.boxes.get(i);
-
-        if (boxA[0] != boxB[0]) return false;
-        if (boxA[1] != boxB[1]) return false;
-    }
-
-    return true;
-}
-
-private boolean alreadyVisited(LinkedList<State> visited, State newState) {
-    for (State oldState : visited) {
-        if (sameState(oldState, newState)) {
-            return true;
-        }
-    }
-
-    return false;
-}
 
 /*
 playerRow = 2
@@ -255,132 +237,139 @@ right = 0, 1
 */
 
 
-private State tryMove(State current, int rowChange, int colChange, char moveChar){
+private ArrayList<State> getPushMoves(State current) {
+  ArrayList<State> result = new ArrayList<>();
+  boolean[][] reachable = getReachable(current.playerRow, current.playerCol, current.boxes);
 
-  int nextPlrCol = current.playerCol + colChange;
-  int nextPlrRow = current.playerRow + rowChange;
+  int[][] directions = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
+  char[] chars = {'u', 'd', 'l', 'r'};
 
-  int boxIndex = returnBoxIndex(current.boxes, nextPlrRow, nextPlrCol);
+  for (int i = 0; i < current.boxes.size(); i++) {
+    int[] box = current.boxes.get(i);
+    int boxRow = box[0];
+    int boxCol = box[1];
 
-  if (isOutside(nextPlrRow, nextPlrCol)) {
-    return null;
+    for (int d = 0; d < 4; d++) {
+      int pushRow = directions[d][0];
+      int pushCol = directions[d][1];
+
+      // player must be on the opposite side of the push direction
+      int playerNeedRow = boxRow - pushRow;
+      int playerNeedCol = boxCol - pushCol;
+
+      // where box will go
+      int newBoxRow = boxRow + pushRow;
+      int newBoxCol = boxCol + pushCol;
+
+      if (isOutside(playerNeedRow, playerNeedCol)) continue;
+      if (isOutside(newBoxRow, newBoxCol)) continue;
+      if (walls[playerNeedRow][playerNeedCol]) continue;
+      if (walls[newBoxRow][newBoxCol]) continue;
+      if (!reachable[playerNeedRow][playerNeedCol]) continue;
+      if (returnBoxIndex(current.boxes, newBoxRow, newBoxCol) != -1) continue;
+
+      ArrayList<int[]> newBoxes = copyBoxes(current.boxes);
+      newBoxes.get(i)[0] = newBoxRow;
+      newBoxes.get(i)[1] = newBoxCol;
+
+       // find walking path to push position
+      String walkPath = getWalkPath(current.playerRow, current.playerCol, playerNeedRow, playerNeedCol, current.boxes);
+      if (walkPath == null) continue;
+
+      // player ends up where box was
+      result.add(new State(boxRow, boxCol, newBoxes, current.path + walkPath + chars[d], current.g + 1, 0));
   }
-
-  // invalid move if wall
-  if (walls[nextPlrRow][nextPlrCol]) {
-    return null;
   }
+  return result;
 
-  if (boxIndex == -1) {
-    //ArrayList<int[]> newBoxes = copyBoxes(current.boxes);
-    return new State(nextPlrRow, nextPlrCol, current.boxes, current.path + moveChar);
-  }
-  int nextBoxPushCol = nextPlrCol + colChange;
-  int nextBoxPushRow = nextPlrRow + rowChange;
-
-  if(isOutside(nextBoxPushRow, nextBoxPushCol)) {
-    return null;
-  }
-
-
-  if(walls[nextBoxPushRow][nextBoxPushCol]) {
-    return null;
-  }
-
-
-  if(walls[nextBoxPushRow][nextBoxPushCol]) {
-    return null;
-  }
-
-  //dont push box into another box logic
-  if(returnBoxIndex(current.boxes, nextBoxPushRow, nextBoxPushCol) != -1) {
-    return null;
-  }
-
-  ArrayList<int[]> newBoxes = copyBoxes(current.boxes);
-  int[] pushedBox = newBoxes.get(boxIndex);
-  pushedBox[0] = nextBoxPushRow;
-  pushedBox[1] = nextBoxPushCol;
-
-  return new State(nextPlrRow, nextPlrCol, newBoxes, current.path + moveChar);
 }
-/*
-***** FLOW OF BFS BELOW ******
-create start State
 
-create queue
-create visited set
+private void computeDeadZones() {
+  for (int row = 0; row < height; row++) {
+    for (int col = 0; col < width; col++) {
+      if (walls[row][col]) continue;
+      if (goals[row][col]) continue;
 
-put start State into queue
-put start State key into visited
+      // check if this cell is a corner that can never be escaped
+      boolean upWall = isWallOrOutside(row - 1, col);
+      boolean downWall = isWallOrOutside(row + 1, col);
+      boolean leftWall = isWallOrOutside(row, col - 1);
+      boolean rightWall = isWallOrOutside(row, col + 1);
 
-while queue is not empty:
-    current = remove first State from queue
-
-    if current is solved:
-        return current.path
-
-    try moving up
-    try moving down
-    try moving left
-    try moving right
-
-    for each valid new State:
-        make a key for it
-        if key is not visited:
-            add it to queue
-            add key to visited
-
-return ""
-
- additional notes: 
- 
-*/
-
-
-/*
-
-    // BFS for a single connected component
-    static void bfsConnected(ArrayList<ArrayList<Integer>> adj, int src, boolean[] visited, ArrayList<Integer> res) {
-        Queue<Integer> q = new LinkedList<>();
-        visited[src] = true;
-        q.add(src);
-
-        while (!q.isEmpty()) {
-            int curr = q.poll();
-            res.add(curr);
-
-            // visit all the unvisited
-            // neighbours of current node
-            
-            for (int x : adj.get(curr)) { //For every neighbor of the current node,
-                if (!visited[x]) { if not visited
-                    visited[x] = true; make visited true
-                    q.add(x); then add to the queue list
-                }
-            }
-        }
+      if ((upWall || downWall) && (leftWall || rightWall)) {
+        deadZones[row][col] = true;
+      }
     }
+  }
+}
+private String getWalkPath(int fromRow, int fromCol, int toRow, int toCol, ArrayList<int[]> boxes) {
+  if (fromRow == toRow && fromCol == toCol) return "";
 
-    // BFS for all components (handles disconnected graphs)
-    static ArrayList<Integer> bfs(ArrayList<ArrayList<Integer>> adj) {
-        int V = adj.size();
-        boolean[] visited = new boolean[V];
-        ArrayList<Integer> res = new ArrayList<>();
+  boolean[][] visited = new boolean[height][width];
+  String[][] pathTo = new String[height][width];
+  Queue<int[]> queue = new LinkedList<>();
 
-        for (int i = 0; i < V; i++) {
-            if (!visited[i])
-                bfsConnected(adj, i, visited, res);
-        }
-        return res;
+  visited[fromRow][fromCol] = true;
+  pathTo[fromRow][fromCol] = "";
+  queue.add(new int[]{fromRow, fromCol});
+
+  int[][] directions = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
+  char[] chars = {'u', 'd', 'l', 'r'};
+
+  while (!queue.isEmpty()) {
+    int[] cell = queue.remove();
+    int row = cell[0];
+    int col = cell[1];
+
+    for (int d = 0; d < 4; d++) {
+      int newRow = row + directions[d][0];
+      int newCol = col + directions[d][1];
+
+      if (isOutside(newRow, newCol)) continue;
+      if (walls[newRow][newCol]) continue;
+      if (visited[newRow][newCol]) continue;
+      if (returnBoxIndex(boxes, newRow, newCol) != -1) continue;
+
+      visited[newRow][newCol] = true;
+      pathTo[newRow][newCol] = pathTo[row][col] + chars[d];
+      queue.add(new int[]{newRow, newCol});
+
+      if (newRow == toRow && newCol == toCol) return pathTo[newRow][newCol];
     }
-*/
-// 
+  }
 
-private boolean deadlockCond(){
+  return null;
+}
 
+private boolean[][] getReachable(int playerRow, int playerCol, ArrayList<int[]> boxes) {
+  boolean[][] reachable = new boolean[height][width];
+  Queue<int[]> queue = new LinkedList<>();
 
-  return false;
+  reachable[playerRow][playerCol] = true;
+  queue.add(new int[]{playerRow, playerCol});
+
+  int[][] directions = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
+
+  while (!queue.isEmpty()) {
+    int[] cell = queue.remove();
+    int row = cell[0];
+    int col = cell[1];
+
+    for (int[] dir : directions) {
+      int newRow = row + dir[0];
+      int newCol = col + dir[1];
+
+      if (isOutside(newRow, newCol)) continue;
+      if (walls[newRow][newCol]) continue;
+      if (reachable[newRow][newCol]) continue;
+      if (returnBoxIndex(boxes, newRow, newCol) != -1) continue;
+
+      reachable[newRow][newCol] = true;
+      queue.add(new int[]{newRow, newCol});
+    }
+  }
+
+  return reachable;
 }
 
 private boolean isWallOrOutside(int row, int col) {
@@ -395,6 +384,35 @@ private boolean isWallOrOutside(int row, int col) {
   return false;
 }
 
+private int heuristic(ArrayList<int[]> boxes) {
+  int total = 0;
+  boolean[] goalUsed = new boolean[goalList.size()];
+
+  for (int[] box : boxes) {
+    if (goals[box[0]][box[1]]) continue;
+
+    int best = Integer.MAX_VALUE;
+    int bestGoalIdx = -1;
+
+    for (int i = 0; i < goalList.size(); i++) {
+      if (goalUsed[i]) continue;
+      int[] goal = goalList.get(i);
+      int dist = Math.abs(box[0] - goal[0]) + Math.abs(box[1] - goal[1]);
+      if (dist < best) {
+        best = dist;
+        bestGoalIdx = i;
+      }
+    }
+
+    if (bestGoalIdx != -1) {
+      goalUsed[bestGoalIdx] = true;
+      total += best;
+    }
+  }
+
+  return total;
+}
+
 private boolean hasDeadlock(ArrayList<int[]> boxes) {
   for (int i = 0; i < boxes.size(); i++) {
     int[] box = boxes.get(i);
@@ -402,9 +420,14 @@ private boolean hasDeadlock(ArrayList<int[]> boxes) {
     int row = box[0];
     int col = box[1];
 
-    // If box is already on a goal, do not call it deadlocked
+        // If box is already on a goal, do not call it deadlocked
     if (goals[row][col]) {
       continue;
+    }
+
+    // if box is in a dead zone, it can never reach a goal
+    if (deadZones[row][col]) {
+      return true;
     }
 
     boolean upWall = isWallOrOutside(row - 1, col);
@@ -434,89 +457,38 @@ private boolean hasDeadlock(ArrayList<int[]> boxes) {
 }
 
 
-private String BFS(State start) {
-  Queue<State> queue = new LinkedList<>(); // linkedlist better for these kinds of things, arraylist better for searching or what not
-  //LinkedList<State> visited = new LinkedList<>();
+private String AStar(State start) {
+  PriorityQueue<State> queue = new PriorityQueue<>();
   Set<String> visited = new HashSet<>();
 
+  start.f = heuristic(start.boxes);
   queue.add(start);
- // visited.add(start);
-  visited.add(visitedStringBuilder(start));
 
-  while(queue.isEmpty() == false){
-    //note to self, bfs always removes first from linkedlist, dfs always removes last from linkedlist
+  while (!queue.isEmpty()) {
     State current = queue.remove();
-    State up = tryMove(current, -1, 0, 'u');
-    State down = tryMove(current, 1, 0, 'd');
-    State left = tryMove(current, 0, -1, 'l');
-    State right = tryMove(current, 0, 1, 'r');
 
-      // res.add(curr) 
-      if (isSolved(current.boxes)) {
+    if (isSolved(current.boxes)) {
+      System.out.println("Solution found: " + current.path);
       return current.path;
     }
-    /*
-    if (up != null && alreadyVisited(visited, up) == false) {
-    queue.add(up);
-    visited.add(up);
+
+    String currentKey = visitedStringBuilder(current);
+    if (visited.contains(currentKey)) continue;
+    visited.add(currentKey);
+
+    ArrayList<State> pushMoves = getPushMoves(current);
+
+    for (State next : pushMoves) {
+      if (hasDeadlock(next.boxes)) continue;
+
+      String key = visitedStringBuilder(next);
+      if (visited.contains(key)) continue;
+
+      next.f = heuristic(next.boxes);
+      queue.add(next);
     }
-
-    if (down != null && alreadyVisited(visited, down) == false) {
-      queue.add(down);
-      visited.add(down);
-    }
-
-    if (left != null && alreadyVisited(visited, left) == false) {
-      queue.add(left);
-      visited.add(left);
-    }
-
-    if (right != null && alreadyVisited(visited, right) == false) {
-      queue.add(right);
-      visited.add(right);
-    }
-     */
-
-    
-    if (down != null && hasDeadlock(down.boxes) == false) {
-      String key = visitedStringBuilder(down);
-
-      if (visited.contains(key) == false) {
-        queue.add(down);
-        visited.add(key);
-      }
-    }
-
-    if (up != null && hasDeadlock(up.boxes) == false) {
-      String key = visitedStringBuilder(up);
-
-      if (visited.contains(key) == false) {
-        queue.add(up);
-        visited.add(key);
-      }
-    }
-
-    if (left != null && hasDeadlock(left.boxes) == false) {
-      String key = visitedStringBuilder(left);
-
-      if (visited.contains(key) == false) {
-        queue.add(left);
-        visited.add(key);
-      }
-    }
-
-    if (right != null && hasDeadlock(right.boxes) == false) {
-      String key = visitedStringBuilder(right);
-
-      if (visited.contains(key) == false) {
-        queue.add(right);
-        visited.add(key);
-      }
-    }
-    
   }
 
   return "";
 }
-
 }
