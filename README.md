@@ -1,2 +1,0 @@
-# CSINTSY_ACT1
-Act
